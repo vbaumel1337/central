@@ -5,6 +5,8 @@
 -- vendored package and calls Run() with concrete values.
 local Benchmark = require(script.Parent.Benchmark)
 
+export type RigPreset = Benchmark.RigPreset
+
 export type Config = {
 	PartRegister: any,
 	-- the first one is the baseline every other is summarised against
@@ -19,6 +21,7 @@ export type Config = {
 	movingFraction: number?,
 	groupSize: number?, -- see Benchmark.SheetDeps.groupSize
 	groupLayout: ("grid" | "cluster")?,
+	rigPreset: RigPreset?, -- "r6" | "r15"; see Benchmark.SheetDeps.rigPreset
 	-- passed to every query, so the cost of filtering by params is measured too; nil = no params
 	queryParams: RaycastParams?,
 	parentFolder: Instance,
@@ -79,6 +82,7 @@ function RunBenchmarkSheets.Run(config: Config): Result
 		movingFraction = config.movingFraction,
 		groupSize = config.groupSize,
 		groupLayout = config.groupLayout,
+		rigPreset = config.rigPreset,
 		parentFolder = config.parentFolder,
 	}
 

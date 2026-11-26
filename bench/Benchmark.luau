@@ -82,6 +82,7 @@ export type Adapter = {
 --     frames wins: Ref walks (2*frameRange + 1) distinct trees, a shared tree is walked once.
 -- Measuring only one of them (the old sheet aimed every cast at a part) hides half the story.
 export type Case = "rayHit" | "rayMiss" | "shapeHit" | "shapeMiss"
+export type RigPreset = "r6" | "r15"
 
 local CASES: {Case} = {"rayHit", "rayMiss", "shapeHit", "shapeMiss"}
 
@@ -97,7 +98,7 @@ export type SheetDeps = {
 	-- plus a median throws the unlucky one out instead of averaging it in.
 	stepBudgetUs: number, -- 16667 at Hz60; cell value is measured-cost / this, as a percentage
 	timeoutMultiple: number, -- abort a cell (and every costlier cell in its row) past this many step budgets
-	movingFraction: number?, -- share of parts that move each frame, 0..1; nil = all of them
+	movingFraction: number?, -- share of parts (or rigs, under rigPreset) that move each frame, 0..1; nil = all of them
 	-- how many consecutive grid parts share one group key (a Model) when registered; nil or 0 =
 	-- every part on its own. Implementations that predate groups ignore the key, so they measure
 	-- the same either way, which is what makes them a control.
@@ -106,6 +107,10 @@ export type SheetDeps = {
 	-- each moving on its own. "cluster": the group's parts sit together around the first one's
 	-- grid position and move as one, the way the parts of a character do.
 	groupLayout: ("grid" | "cluster")?,
+	-- "r6" (6 parts/character) or "r15" (15 parts/character): builds articulated humanoid rigs
+	-- with Roblox character limb proportions and walk-cycle swing, each parented and grouped under
+	-- its own Model. Overrides groupSize/groupLayout when set.
+	rigPreset: RigPreset?,
 	parentFolder: Instance,
 }
 
@@ -172,6 +177,168 @@ local function moveAll(parts: {BasePart}, t: number, movingFraction: number?, ph
 		local phase = if phases then phases[i] else i
 		local height = if heights then heights[i] else 0
 		p.CFrame = CFrame.new(base.X, 3000 + math.sin(t + phase) * 16 + height, base.Z)
+	end
+end
+
+type LimbSpec = {
+	name: string,
+	size: Vector3,
+	canCollide: boolean,
+}
+
+type RigInstance = {
+	model: Model,
+	anchor: Vector3,
+	members: {BasePart},
+}
+
+local R6_SPECS: {LimbSpec} = {
+	{name = "Torso", size = Vector3.new(2, 2, 1), canCollide = true},
+	{name = "Head", size = Vector3.new(2, 1, 1), canCollide = true},
+	{name = "Left Arm", size = Vector3.new(1, 2, 1), canCollide = false},
+	{name = "Right Arm", size = Vector3.new(1, 2, 1), canCollide = false},
+	{name = "Left Leg", size = Vector3.new(1, 2, 1), canCollide = false},
+	{name = "Right Leg", size = Vector3.new(1, 2, 1), canCollide = false},
+}
+
+local R15_SPECS: {LimbSpec} = {
+	{name = "UpperTorso", size = Vector3.new(2, 1.6, 1), canCollide = true},
+	{name = "LowerTorso", size = Vector3.new(2, 0.4, 1), canCollide = true},
+	{name = "Head", size = Vector3.new(1.2, 1.2, 1.2), canCollide = true},
+	{name = "LeftUpperArm", size = Vector3.new(1, 1.2, 1), canCollide = false},
+	{name = "LeftLowerArm", size = Vector3.new(1, 1.1, 1), canCollide = false},
+	{name = "LeftHand", size = Vector3.new(1, 0.3, 1), canCollide = false},
+	{name = "RightUpperArm", size = Vector3.new(1, 1.2, 1), canCollide = false},
+	{name = "RightLowerArm", size = Vector3.new(1, 1.1, 1), canCollide = false},
+	{name = "RightHand", size = Vector3.new(1, 0.3, 1), canCollide = false},
+	{name = "LeftUpperLeg", size = Vector3.new(1, 1.1, 1), canCollide = false},
+	{name = "LeftLowerLeg", size = Vector3.new(1, 1.1, 1), canCollide = false},
+	{name = "LeftFoot", size = Vector3.new(1, 0.3, 1), canCollide = false},
+	{name = "RightUpperLeg", size = Vector3.new(1, 1.1, 1), canCollide = false},
+	{name = "RightLowerLeg", size = Vector3.new(1, 1.1, 1), canCollide = false},
+	{name = "RightFoot", size = Vector3.new(1, 0.3, 1), canCollide = false},
+}
+
+local function poseRig(preset: RigPreset, members: {BasePart}, root: CFrame, s: number)
+	local n = #members
+	if preset == "r6" then
+		if n >= 1 then members[1].CFrame = root end
+		if n >= 2 then members[2].CFrame = root * CFrame.new(0, 1.5, 0) end
+		if n >= 3 then members[3].CFrame = root * CFrame.new(-1.5, 0.5, 0) * CFrame.Angles(s, 0, 0) * CFrame.new(0, -0.5, 0) end
+		if n >= 4 then members[4].CFrame = root * CFrame.new(1.5, 0.5, 0) * CFrame.Angles(-s, 0, 0) * CFrame.new(0, -0.5, 0) end
+		if n >= 5 then members[5].CFrame = root * CFrame.new(-0.5, -1, 0) * CFrame.Angles(-s * 0.8, 0, 0) * CFrame.new(0, -1, 0) end
+		if n >= 6 then members[6].CFrame = root * CFrame.new(0.5, -1, 0) * CFrame.Angles(s * 0.8, 0, 0) * CFrame.new(0, -1, 0) end
+	else
+		if n >= 1 then members[1].CFrame = root * CFrame.new(0, 0.4, 0) end
+		if n >= 2 then members[2].CFrame = root * CFrame.new(0, -0.6, 0) end
+		if n >= 3 then members[3].CFrame = root * CFrame.new(0, 1.8, 0) end
+		if n >= 4 then
+			local lShoulder = root * CFrame.new(-1.5, 1.0, 0) * CFrame.Angles(s, 0, 0)
+			members[4].CFrame = lShoulder * CFrame.new(0, -0.4, 0)
+			if n >= 5 then
+				local lElbow = lShoulder * CFrame.new(0, -1.0, 0) * CFrame.Angles(math.max(0, s) * 0.5 + 0.1, 0, 0)
+				members[5].CFrame = lElbow * CFrame.new(0, -0.45, 0)
+				if n >= 6 then members[6].CFrame = lElbow * CFrame.new(0, -1.15, 0) end
+			end
+		end
+		if n >= 7 then
+			local rShoulder = root * CFrame.new(1.5, 1.0, 0) * CFrame.Angles(-s, 0, 0)
+			members[7].CFrame = rShoulder * CFrame.new(0, -0.4, 0)
+			if n >= 8 then
+				local rElbow = rShoulder * CFrame.new(0, -1.0, 0) * CFrame.Angles(math.max(0, -s) * 0.5 + 0.1, 0, 0)
+				members[8].CFrame = rElbow * CFrame.new(0, -0.45, 0)
+				if n >= 9 then members[9].CFrame = rElbow * CFrame.new(0, -1.15, 0) end
+			end
+		end
+		if n >= 10 then
+			local lHip = root * CFrame.new(-0.5, -0.8, 0) * CFrame.Angles(-s * 0.8, 0, 0)
+			members[10].CFrame = lHip * CFrame.new(0, -0.45, 0)
+			if n >= 11 then
+				local lKnee = lHip * CFrame.new(0, -1.0, 0) * CFrame.Angles(-math.max(0, s) * 0.5 - 0.1, 0, 0)
+				members[11].CFrame = lKnee * CFrame.new(0, -0.45, 0)
+				if n >= 12 then members[12].CFrame = lKnee * CFrame.new(0, -1.15, 0) end
+			end
+		end
+		if n >= 13 then
+			local rHip = root * CFrame.new(0.5, -0.8, 0) * CFrame.Angles(s * 0.8, 0, 0)
+			members[13].CFrame = rHip * CFrame.new(0, -0.45, 0)
+			if n >= 14 then
+				local rKnee = rHip * CFrame.new(0, -1.0, 0) * CFrame.Angles(-math.max(0, -s) * 0.5 - 0.1, 0, 0)
+				members[14].CFrame = rKnee * CFrame.new(0, -0.45, 0)
+				if n >= 15 then members[15].CFrame = rKnee * CFrame.new(0, -1.15, 0) end
+			end
+		end
+	end
+end
+
+local function buildRigs(preset: RigPreset, count: number, parentFolder: Instance): ({BasePart}, {Instance}, {RigInstance}, number)
+	local parts: {BasePart} = {}
+	local partGroups: {Instance} = {}
+	local rigs: {RigInstance} = {}
+	if count <= 0 then
+		return parts, partGroups, rigs, 1
+	end
+
+	local specs: {LimbSpec} = if preset == "r6" then R6_SPECS else R15_SPECS
+	local rigCount = math.ceil(count / #specs)
+	local rigSide = math.max(1, math.ceil(rigCount ^ (1 / 3)))
+
+	local created = 0
+	local r = 0
+	for x = 1, rigSide do
+		for y = 1, rigSide do
+			for z = 1, rigSide do
+				r += 1
+				if r > rigCount or created >= count then
+					return parts, partGroups, rigs, rigSide
+				end
+				local model = Instance.new("Model")
+				model.Name = ("Rig_%s_%d"):format(preset, r)
+				model.Parent = parentFolder
+
+				local anchor = Vector3.new(x * SPACING, 3000 + y * SPACING, z * SPACING)
+				local members: {BasePart} = {}
+				for _, spec: LimbSpec in specs do
+					if created >= count then
+						break
+					end
+					created += 1
+					local p = Instance.new("Part")
+					p.Name = spec.name
+					p.Anchored = true
+					p.CanCollide = spec.canCollide
+					p.Size = spec.size
+					p.Parent = model
+					table.insert(members, p)
+					table.insert(parts, p)
+					table.insert(partGroups, model)
+				end
+
+				poseRig(preset, members, CFrame.new(anchor), 0)
+				table.insert(rigs, {model = model, anchor = anchor, members = members})
+			end
+		end
+	end
+	return parts, partGroups, rigs, rigSide
+end
+
+-- Sway, yaw and limb-swing amplitudes keep every member within +-2.0 studs of its column's (X, Z)
+-- anchor, so the half-spacing miss lane (at +3.5 studs, swept by a +-1 stud box) stays empty on
+-- every frame while Rig 1's torso always covers (SPACING, rootY, SPACING) for the hit column.
+local function moveRigs(preset: RigPreset, rigs: {RigInstance}, t: number, movingFraction: number?)
+	local fraction = movingFraction or 1
+	for r, rig in rigs do
+		if fraction < 1 and math.floor(r * fraction) == math.floor((r - 1) * fraction) then
+			continue
+		end
+		local a = rig.anchor
+		local root = CFrame.new(
+			a.X + math.sin(t * 2 + r) * 0.15,
+			3000 + math.sin(t + r) * 16,
+			a.Z + math.cos(t * 2 + r) * 0.15
+		) * CFrame.Angles(0, math.sin(t * 1.3 + r) * 0.1, 0)
+		local swing = math.sin(t * 4 + r) * 0.5
+		poseRig(preset, rig.members, root, swing)
 	end
 end
 
@@ -313,38 +480,56 @@ local function runRow(adapter: Adapter, hitboxCount: number, deps: SheetDeps, bo
 	folder.Name = "SheetParts_" .. adapter.name .. "_" .. hitboxCount
 	folder.Parent = deps.parentFolder
 
-	local parts = buildGrid(hitboxCount, folder)
 	local hh = adapter.new()
+	local rigPreset: RigPreset? = deps.rigPreset
 
-	-- one Model per `groupSize` consecutive parts. The parts stay where buildGrid put them: the
-	-- Model is only the key the history groups by, and where the group's owner is read from.
+	local parts: {BasePart}
+	local rigPartGroups: {Instance}? = nil
+	local rigs: {RigInstance}? = nil
+	local rigSide = 1
+
+	-- one Model per `groupSize` consecutive parts when rigPreset is not set. The parts stay where
+	-- buildGrid put them: the Model is only the key the history groups by, and where the group's
+	-- owner is read from.
 	local groupSize = deps.groupSize or 0
-
-	-- A cluster: the group's parts are moved to sit within a stud of the group's first part, in a
-	-- 3 x 3 spread with a few studs of height, and share its phase from then on. They keep the grid
-	-- position's lane to themselves, so the empty lane the miss case aims at stays empty.
 	local phases: {number}? = nil
 	local heights: {number}? = nil
-	if groupSize > 0 and deps.groupLayout == "cluster" then
-		local phaseList: {number} = {}
-		local heightList: {number} = {}
-		phases, heights = phaseList, heightList
-		local anchors: {Vector3} = {}
-		for i, part in parts do
-			anchors[i] = part.Position
-		end
-		for i, part in parts do
-			local first = (i - 1) // groupSize * groupSize + 1
-			local slot = i - first
-			local anchor = anchors[first]
-			phaseList[i] = first
-			heightList[i] = (slot // 9) * 2.5
-			part.CFrame = CFrame.new(anchor.X + (slot % 3 - 1), anchor.Y, anchor.Z + ((slot // 3) % 3 - 1))
+
+	if rigPreset then
+		local builtParts, builtGroups, builtRigs, builtSide = buildRigs(rigPreset, hitboxCount, folder)
+		parts = builtParts
+		rigPartGroups = builtGroups
+		rigs = builtRigs
+		rigSide = builtSide
+	else
+		parts = buildGrid(hitboxCount, folder)
+		-- A cluster: the group's parts are moved to sit within a stud of the group's first part, in a
+		-- 3 x 3 spread with a few studs of height, and share its phase from then on. They keep the grid
+		-- position's lane to themselves, so the empty lane the miss case aims at stays empty.
+		if groupSize > 0 and deps.groupLayout == "cluster" then
+			local phaseList: {number} = {}
+			local heightList: {number} = {}
+			phases, heights = phaseList, heightList
+			local anchors: {Vector3} = {}
+			for i, part in parts do
+				anchors[i] = part.Position
+			end
+			for i, part in parts do
+				local first = (i - 1) // groupSize * groupSize + 1
+				local slot = i - first
+				local anchor = anchors[first]
+				phaseList[i] = first
+				heightList[i] = (slot // 9) * 2.5
+				part.CFrame = CFrame.new(anchor.X + (slot % 3 - 1), anchor.Y, anchor.Z + ((slot // 3) % 3 - 1))
+			end
 		end
 	end
 
 	local groupModels: {[number]: Model} = {}
 	local function groupFor(partIndex: number): Instance?
+		if rigPartGroups then
+			return rigPartGroups[partIndex]
+		end
 		if groupSize <= 0 then
 			return nil
 		end
@@ -374,7 +559,11 @@ local function runRow(adapter: Adapter, hitboxCount: number, deps: SheetDeps, bo
 	--advances the world; deliberately NOT timed (see the header note on moveAll)
 	local function advance()
 		if #parts > 0 then
-			moveAll(parts, t, deps.movingFraction, phases, heights)
+			if rigPreset and rigs then
+				moveRigs(rigPreset, rigs, t, deps.movingFraction)
+			else
+				moveAll(parts, t, deps.movingFraction, phases, heights)
+			end
 		end
 		t += 0.05
 		index = (index % adapter.frameCap) + 1
@@ -392,18 +581,34 @@ local function runRow(adapter: Adapter, hitboxCount: number, deps: SheetDeps, bo
 		adapter.updateFrame(hh, index)
 	end
 
-	local hitOrigin = Vector3.new(SPACING * 0.5, 3000, SPACING * 0.5)
-	local hitDir = if #parts > 0
-		then (parts[math.max(1, #parts // 2)].Position - hitOrigin).Unit * RAY_LENGTH
-		else Vector3.new(RAY_LENGTH, 0, 0)
-
-	-- A miss that has to actually traverse the tree, not one the root AABB rejects outright.
-	-- Parts never move in X or Z, so the half-spacing lane between columns is empty forever;
-	-- casting straight up it crosses the whole cluster's height and connects with nothing.
-	local side = math.max(1, math.ceil(math.max(hitboxCount, 1) ^ (1 / 3)))
-	local lane = math.max(1, side // 2) * SPACING + SPACING * 0.5
-	local missOrigin = Vector3.new(lane, 2900, lane)
+	local hitOrigin: Vector3
+	local hitDir: Vector3
+	local missOrigin: Vector3
 	local missDir = Vector3.new(0, 400, 0)
+
+	if rigPreset and rigs then
+		-- Rig 1 oscillates vertically along (SPACING, 2984..3016, SPACING), so shooting straight up
+		-- its column connects with its legs/torso on every frame regardless of how few rigs exist.
+		hitOrigin = Vector3.new(SPACING, 2960, SPACING)
+		hitDir = Vector3.new(0, RAY_LENGTH, 0)
+
+		local rigCount = #rigs
+		local lane = math.max(1, rigSide // 2) * SPACING + SPACING * 0.5
+		local missX = if rigCount > rigSide * rigSide then lane else SPACING
+		missOrigin = Vector3.new(missX, 2900, lane)
+	else
+		hitOrigin = Vector3.new(SPACING * 0.5, 3000, SPACING * 0.5)
+		hitDir = if #parts > 0
+			then (parts[math.max(1, #parts // 2)].Position - hitOrigin).Unit * RAY_LENGTH
+			else Vector3.new(RAY_LENGTH, 0, 0)
+
+		-- A miss that has to actually traverse the tree, not one the root AABB rejects outright.
+		-- Parts never move in X or Z, so the half-spacing lane between columns is empty forever;
+		-- casting straight up it crosses the whole cluster's height and connects with nothing.
+		local side = math.max(1, math.ceil(math.max(hitboxCount, 1) ^ (1 / 3)))
+		local lane = math.max(1, side // 2) * SPACING + SPACING * 0.5
+		missOrigin = Vector3.new(lane, 2900, lane)
+	end
 
 	-- assert the two cases are what they claim before anything is timed; a "miss" that quietly
 	-- starts hitting (or vice versa) would silently turn the sheet into two copies of one case

@@ -13,3 +13,6 @@ bench/results/
 
 # Claude Code settings
 .claude/
+
+# Python bytecode cache
+__pycache__/

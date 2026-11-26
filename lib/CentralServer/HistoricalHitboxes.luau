@@ -181,8 +181,9 @@ end
 -- of Bolt's public API. Sweeping a shape along a segment against a box is the same as growing the
 -- box by the shape's half extents and casting a ray from the shape's centre; a ray is the case
 -- where those extents are zero. The vector.max/min against the infinity constants keeps a 0 * inf
--- NaN, on an axis the cast runs parallel to, from poisoning the comparison.
-local function sweptAABB(castCenter: Vector3, castExtents: Vector3, invDir: Vector3, min: Vector3, max: Vector3, maxFraction: number): boolean
+-- NaN, on an axis the cast runs parallel to, from poisoning the comparison. Returns the entry
+-- fraction `tmin` (a lower bound on the exact hit fraction) on overlap, or nil when missed.
+local function sweptAABB(castCenter: Vector3, castExtents: Vector3, invDir: Vector3, min: Vector3, max: Vector3, maxFraction: number): number?
 	-- Vector3 and `vector` are the same value at runtime but unrelated types to the checker; the
 	-- casts go through unknown so the vector.max/min calls keep their fastcall.
 	local t1 = vector.max(NEG_INF_VEC, (((min - castExtents - castCenter) * invDir) :: unknown) :: vector)
@@ -194,7 +195,7 @@ local function sweptAABB(castCenter: Vector3, castExtents: Vector3, invDir: Vect
 	local tmin = math.max(0, tMin.x, tMin.y, tMin.z)
 	local tmax = math.min(maxFraction, tMax.x, tMax.y, tMax.z)
 
-	return tmin <= tmax
+	return if tmin <= tmax then tmin else nil
 end
 
 local function aabbOverlap(aMin: Vector3, aMax: Vector3, bMin: Vector3, bMax: Vector3): boolean
@@ -810,7 +811,7 @@ local function queryCast(
 				return nil
 			end
 
-			if not sweptAABB(castCenter, castExtents, invDir, data.aabbMin, data.aabbMax, limit) then
+			if sweptAABB(castCenter, castExtents, invDir, data.aabbMin, data.aabbMax, limit) == nil then
 				return nil
 			end
 
@@ -834,29 +835,88 @@ local function queryCast(
 		if not group.framePresent[index] then
 			return nil
 		end
-		if not sweptAABB(castCenter, castExtents, invDir, group.frameMin[index], group.frameMax[index], limit) then
+		if sweptAABB(castCenter, castExtents, invDir, group.frameMin[index], group.frameMax[index], limit) == nil then
 			return nil
 		end
 
 		-- each member goes through the same rejections a part on its own does. `limit` tightens as
 		-- members hit: anything the cast reaches after a hit can no longer be the closest one.
+		local members = group.members
 		local best: number? = nil
-		for _, member in group.members do
+
+		if shape == nil then
+			-- Raycast: bolt.raycast.box is a closed-form slab test (~0.1 us), cheaper to run
+			-- directly than sorting candidates first.
+			for _, member in members do
+				local data = member.frames[index]
+				local cf: CFrame | false = data.cframe
+				if cf == false or (respectCanCollide and not data.canCollide) then
+					continue
+				end
+
+				if sweptAABB(castCenter, castExtents, invDir, data.aabbMin, data.aabbMax, limit) == nil then
+					continue
+				end
+
+				if isFilteredOut(member, params) or (check and not check(member.part)) then
+					continue
+				end
+
+				local fraction = resolvePart(member, data, cf)
+				if fraction and (best == nil or fraction < best) then
+					best = fraction
+					if fraction < limit then
+						limit = fraction
+					end
+				end
+			end
+
+			return best
+		end
+
+		-- Shapecast: GJK conservative advancement is much costlier than sweptAABB (especially on
+		-- grazing limbs), so order surviving members by ascending `tmin`. Since `tmin` is a lower
+		-- bound on the exact hit fraction, the first close hit shrinks `limit` and lets the loop
+		-- break as soon as `candTmins[i] > limit`, skipping GJK and filters on the remaining limbs.
+		local candIndices = acquireIdList()
+		local candTmins = acquireIdList()
+		local candCount = 0
+
+		for memberIdx, member in members do
 			local data = member.frames[index]
 			local cf: CFrame | false = data.cframe
 			if cf == false or (respectCanCollide and not data.canCollide) then
 				continue
 			end
 
-			if not sweptAABB(castCenter, castExtents, invDir, data.aabbMin, data.aabbMax, limit) then
+			local tmin = sweptAABB(castCenter, castExtents, invDir, data.aabbMin, data.aabbMax, limit)
+			if tmin == nil then
 				continue
 			end
 
+			local pos = candCount + 1
+			while pos > 1 and tmin < candTmins[pos - 1] do
+				candIndices[pos] = candIndices[pos - 1]
+				candTmins[pos] = candTmins[pos - 1]
+				pos -= 1
+			end
+			candIndices[pos] = memberIdx
+			candTmins[pos] = tmin
+			candCount += 1
+		end
+
+		for i = 1, candCount do
+			if candTmins[i] > limit then
+				break
+			end
+
+			local member = members[candIndices[i]]
 			if isFilteredOut(member, params) or (check and not check(member.part)) then
 				continue
 			end
 
-			local fraction = resolvePart(member, data, cf)
+			local data = member.frames[index]
+			local fraction = resolvePart(member, data, data.cframe :: CFrame)
 			if fraction and (best == nil or fraction < best) then
 				best = fraction
 				if fraction < limit then
@@ -865,6 +925,8 @@ local function queryCast(
 			end
 		end
 
+		releaseIdList(candTmins)
+		releaseIdList(candIndices)
 		return best
 	end
 

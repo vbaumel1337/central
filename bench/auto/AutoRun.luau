@@ -147,11 +147,15 @@ local function runRow(implementation: any, hitboxCount: number)
 		queryParams = built
 	end
 
+	local sheetQueries: {number}? = config.sheetQueryCounts
+	local queryCounts: {number} = if sheetQueries then sheetQueries else {0, queryCount}
+	local maxQueryCount = queryCounts[#queryCounts]
+
 	local ok, result = pcall(Sheets.Run, {
 		PartRegister = PartRegister,
 		implementations = {implementation},
 		hitboxCounts = {hitboxCount},
-		queryCounts = {0, queryCount},
+		queryCounts = queryCounts,
 		warmupFrames = config.warmupFrames,
 		framesPerBatch = config.framesPerBatch,
 		numBatches = config.numBatches,
@@ -160,6 +164,7 @@ local function runRow(implementation: any, hitboxCount: number)
 		movingFraction = config.movingFraction,
 		groupSize = config.groupSize,
 		groupLayout = config.groupLayout,
+		rigPreset = config.rigPreset,
 		queryParams = queryParams,
 		parentFolder = root,
 	})
@@ -179,16 +184,28 @@ local function runRow(implementation: any, hitboxCount: number)
 	-- every case measures UpdateFrame alone in its 0-query column; the median of the four is
 	-- steadier than any one of them
 	local updates = {}
+	local cellsByCase: {[string]: {[string]: number | string}}? = if sheetQueries then {} else nil
 	for _, sheet in set.sheets do
-		local base, top = sheet.cellsPct[hitboxCount][0], sheet.cellsPct[hitboxCount][queryCount]
+		local cellsForHitbox = sheet.cellsPct[hitboxCount]
+		local base, top = cellsForHitbox[0], cellsForHitbox[maxQueryCount]
 		if type(base) == "number" then
 			table.insert(updates, base / 100 * budget)
-			if type(top) == "number" then
-				row[sheet.case .. "Us"] = (top - base) / 100 * budget / queryCount
+			if type(top) == "number" and maxQueryCount > 0 then
+				row[sheet.case .. "Us"] = (top - base) / 100 * budget / maxQueryCount
 			end
+		end
+		if cellsByCase then
+			local encoded: {[string]: number | string} = {}
+			for _, q in queryCounts do
+				encoded[tostring(q)] = cellsForHitbox[q]
+			end
+			cellsByCase[sheet.case] = encoded
 		end
 	end
 	row.updateFrameUs = median(updates)
+	if cellsByCase then
+		row.cellsPct = cellsByCase
+	end
 
 	emit("row", row)
 end
