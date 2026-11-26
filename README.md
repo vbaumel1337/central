@@ -219,12 +219,20 @@ firing player's own latency, so both sides usually land on the same hit
 ## How Character Latency Is Measured
 
 Instead of raw network ping, Central measures perceived replication delay
-directly. Two dummies, far away from the playing area (make sure to set `Settings.LATENCY_DUMMY_HIDE_OFFSET` to a value that ensures that, but not too far to be affected by floating point), spin around a circle. In the server, they share the exact same positions and velocities. However, in the client, one of them is set to `Enum.PredictionMode.On`, and the other `Enum.PredictionMode.Off`. Roblox has to know the part interpolation delay to use it on the prediction, so the time the unpredicted dummy is behind the predicted dummy, *is the part interpolation delay*.
+directly. Two rotors, far away from the playing area (make sure to set `Settings.LATENCY_RIG_POSITION` to a value that ensures that, but not too far to be affected by floating point), are swung around one anchored pivot by motorised `HingeConstraint`s at `Settings.LATENCY_ROTOR_SPEED`. In the server, they share the exact same angle. However, in the client, one of them is set to `Enum.PredictionMode.On`, and the other `Enum.PredictionMode.Off`. Roblox has to know the part interpolation delay to use it on the prediction, so the time the unpredicted rotor is behind the predicted rotor, *is the part interpolation delay*.
 
-Each cycle, the client records the predicted dummy's current angle, waits
-for the unpredicted dummy to sweep to that same angle, and reports the time
-that took over a `RemoteEvent`, that's how far behind the player's
+Every simulation step, the client takes the angle between the two hinges
+and divides it by the rotor speed: that's how far behind the player's
 replicated view is running, including Roblox's own interpolation buffering.
+It averages those over `Settings.LATENCY_REPORT_INTERVAL` and reports the
+result over a `RemoteEvent`.
+
+The rotors are physics-driven, since prediction needs that, but have no
+controller state and a fixed radius. Humanoid dummies walking a circle were
+used before; the client's prediction of a walking NPC drifted from the
+server's, causing a rollback about every 0.4 s, and their steering spiralled
+outward until they walked off their platform.
+
 The server discards invalid samples, adds `Settings.LATENCY_OFFSET` (change this value if you feel the measures are a bit off, by default its 0), clamps
 into `[0, Settings.MAX_LATENCY]`, and averages the last
 `Settings.LATENCY_SAMPLE_WINDOW` samples into `Settings.LATENCY_ATTRIBUTE`,
@@ -520,11 +528,10 @@ runtime, is the safe way to change a default.
 | `LATENCY_OFFSET` | `0` | Seconds added to each raw latency sample before clamp/average; bias compensation earlier/later. |
 | `LATENCY_SAMPLE_WINDOW` | `5` | How many recent client reports are averaged into `LATENCY_ATTRIBUTE`. |
 | `MAX_LATENCY` | `1` | Upper clamp (s) on a reported latency sample, itself clamped to `LATENCY_CEILING`; bounds how far a modified client can push its own rewind. |
-| `LATENCY_DUMMY_HIDE_OFFSET` | `Vector3.new(0, 13337, 0)` | Where the latency measurement rig is parked, off-map. |
-| `LATENCY_ORBIT_RADIUS` | `25` | Radius (studs) of the circle the two latency dummies walk. |
-| `LATENCY_ANGLE_EPSILON` | `math.rad(0.1)` | How close the delayed dummy must get to the predicted dummy's recorded angle to count as caught up. |
-| `LATENCY_MEASURE_TIMEOUT` | `1` | Seconds before an unconverged measurement cycle is abandoned. |
-| `LATENCY_MEASURE_PAUSE` | `0.5` | Seconds between measurement cycles. |
+| `LATENCY_RIG_POSITION` | `Vector3.new(0, 13337, 0)` | Where the two latency rotors spin, off-map. |
+| `LATENCY_ROTOR_RADIUS` | `25` | Studs from the pivot to each latency rotor. |
+| `LATENCY_ROTOR_SPEED` | `1` | Rotor speed (rad/s). Must stay below `π / MAX_LATENCY`, or a delay of half a revolution or more reads as a smaller one; `CharacterLatency.Start` warns if it doesn't. |
+| `LATENCY_REPORT_INTERVAL` | `0.5` | Seconds of measurement the client averages into each report it sends. |
 | `RAYCAST_MARGIN` | `1e-4` | Slack added to the live-hit distance before the historical query runs, so a flush hitbox still registers. |
 | `GJK_TOLERANCE` | `1e-4` | Convergence tolerance for the GJK shapecast/intersection routines. |
 | `TREE_REBUILD_CHECK_INTERVAL`, `TREE_REBUILD_CHECK_JITTER` | `10`, `0.2` | Legacy, test-only — only the frozen `HistoricalHitboxesRef` reference implementation still reads these. The production tree is checked every `TREE_REBUILD_CHECK_FRAMES` instead. |

@@ -65,11 +65,10 @@ local Settings = {
     LATENCY_OFFSET = 0, -- seconds added to the clamped latency measurement before it's stored
     LATENCY_SAMPLE_WINDOW = 5, -- number of recent remote reports averaged into the latency attribute
     MAX_LATENCY = 1, -- seconds; clamps client-reported latency stamps, itself clamped to LATENCY_CEILING
-    LATENCY_DUMMY_HIDE_OFFSET = Vector3.new(0, 13337, 0), -- moves the latency-measurement rig out of the playable map
-    LATENCY_ORBIT_RADIUS = 25, -- radius (studs) of the circle the latency dummies spin around
-    LATENCY_ANGLE_EPSILON = math.rad(0.1), -- how close (radians) the delayed dummy's angle needs to be to the predicted dummy's recorded angle to count as "reached"
-    LATENCY_MEASURE_TIMEOUT = 1, -- seconds; give up on a measurement if the delayed dummy never catches up
-    LATENCY_MEASURE_PAUSE = 0.5, -- seconds to wait between measurements
+    LATENCY_RIG_POSITION = Vector3.new(0, 13337, 0), -- where the latency-measurement rotors spin, out of the playable map
+    LATENCY_ROTOR_RADIUS = 25, -- studs from the pivot to each latency rotor
+    LATENCY_ROTOR_SPEED = 1, -- rad/s; must stay below pi / MAX_LATENCY, or large delays read as small ones
+    LATENCY_REPORT_INTERVAL = 0.5, -- seconds of measurement the client averages into each report
 
     RAYCAST_MARGIN = 1e-4,
     GJK_TOLERANCE = 1e-4,

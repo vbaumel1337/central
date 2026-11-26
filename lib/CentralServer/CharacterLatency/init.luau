@@ -1,28 +1,54 @@
 --!strict
-local PhysicsService = game:GetService("PhysicsService")
+-- Builds the latency-measurement rig and turns the samples clients report into each player's
+-- latency attribute. See central/README.md, "How Character Latency Is Measured".
+--
+-- The rig is two identical rotors: parts swung around one anchored pivot by motorised hinges.
+-- On the server they share the same angle at all times. Each client predicts one and not the
+-- other, so the angle between them is how far behind its replicated view runs (CentralClient).
+-- The motion is physics-driven, as prediction needs, but has no controller state and a fixed
+-- radius, so the predicted rotor doesn't mispredict the way a walking humanoid did.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Settings = require(script.Parent.Parent.Settings)
-local SpinNPC = require(script.Parent.Parent.SpinNPC)
 
 local CharacterLatency = {}
 
 local hasStarted = false
 
-local function setDummyCollisionGroup(dummy: Model, group: string)
-	for _, part in dummy:GetDescendants() do
-		if part:IsA("BasePart") then
-			part.CollisionGroup = group
-		end
-	end
-end
+local function makeRotor(pivot: BasePart, name: string, radius: number, speed: number): HingeConstraint
+	local rotor = Instance.new("Part")
+	rotor.Name = name
+	rotor.Size = Vector3.new(2, 2, 2)
+	rotor.CanCollide = false
+	rotor.CanQuery = false
+	rotor.CanTouch = false
+	rotor.CFrame = pivot.CFrame * CFrame.new(radius, 0, 0)
 
-local function unanchorDummy(dummy: Model)
-	for _, part in dummy:GetDescendants() do
-		if part:IsA("BasePart") then
-			part.Anchored = false
-		end
-	end
+	-- the hinge turns about each attachment's primary axis; both point straight up
+	local pivotAttachment = Instance.new("Attachment")
+	pivotAttachment.Name = name .. "Attachment"
+	pivotAttachment.Axis = Vector3.yAxis
+	pivotAttachment.SecondaryAxis = Vector3.xAxis
+	pivotAttachment.Parent = pivot
+
+	local rotorAttachment = Instance.new("Attachment")
+	rotorAttachment.Position = Vector3.new(-radius, 0, 0)
+	rotorAttachment.Axis = Vector3.yAxis
+	rotorAttachment.SecondaryAxis = Vector3.xAxis
+	rotorAttachment.Parent = rotor
+
+	local hinge = Instance.new("HingeConstraint")
+	hinge.Name = "Hinge"
+	hinge.Attachment0 = pivotAttachment
+	hinge.Attachment1 = rotorAttachment
+	hinge.ActuatorType = Enum.ActuatorType.Motor
+	hinge.AngularVelocity = speed
+	hinge.MotorMaxTorque = math.huge
+	hinge.MotorMaxAcceleration = math.huge
+	hinge.Parent = rotor
+
+	rotor.Parent = pivot.Parent
+	return hinge
 end
 
 function CharacterLatency.Start()
@@ -38,17 +64,14 @@ function CharacterLatency.Start()
 	hasStarted = true
 
 	local Folder = script:WaitForChild("CharacterLatency")
-
 	local Remote = Folder:WaitForChild("CharacterLatencyRemote") :: RemoteEvent
-	local dummy1, dummy2 = Folder:WaitForChild("LatencyDummyPredicted"), Folder:WaitForChild("LatencyDummyDelayed")
-	local torso1, torso2 = dummy1:WaitForChild("Torso") :: Part, dummy2:WaitForChild("Torso") :: Part
-	local platformPart = Folder:WaitForChild("Platform"):WaitForChild("Part") :: Part
 
 	local LATENCY_ATTRIBUTE = Settings.LATENCY_ATTRIBUTE
 	local LATENCY_OFFSET = Settings.LATENCY_OFFSET
 	local MAX_LATENCY = Settings.MAX_LATENCY
 	local LATENCY_CEILING = Settings.LATENCY_CEILING
 	local LATENCY_SAMPLE_WINDOW = Settings.LATENCY_SAMPLE_WINDOW
+	local ROTOR_SPEED = Settings.LATENCY_ROTOR_SPEED
 
 	-- MAX_LATENCY is the authored, security-relevant knob (see README); LATENCY_CEILING is what
 	-- the history ring can actually service. MAX_LATENCY can only ever lower the effective value,
@@ -62,39 +85,47 @@ function CharacterLatency.Start()
 		))
 	end
 
+	-- The client reads the gap between the rotors as an angle in (-180, 180] degrees, so a delay
+	-- that turns them half a revolution apart or more reads as a smaller one.
+	local largestReadableLatency = math.pi / ROTOR_SPEED
+	if EFFECTIVE_MAX_LATENCY >= largestReadableLatency then
+		warn(string.format(
+			"Central: Settings.LATENCY_ROTOR_SPEED (%.2f rad/s) only reads latencies below %.3fs, less than the "
+				.. "%.3fs rewind limit. Lower LATENCY_ROTOR_SPEED below %.2f rad/s.",
+			ROTOR_SPEED, largestReadableLatency, EFFECTIVE_MAX_LATENCY, math.pi / EFFECTIVE_MAX_LATENCY
+		))
+	end
+
+	local pivot = Instance.new("Part")
+	pivot.Name = "Pivot"
+	pivot.Size = Vector3.new(1, 1, 1)
+	pivot.Anchored = true
+	pivot.CanCollide = false
+	pivot.CanQuery = false
+	pivot.CanTouch = false
+	pivot.CFrame = CFrame.new(Settings.LATENCY_RIG_POSITION)
+	pivot.Parent = Folder
+
+	-- created together at the same angle, so they turn in step from the first frame
+	makeRotor(pivot, "LatencyRotorPredicted", Settings.LATENCY_ROTOR_RADIUS, ROTOR_SPEED)
+	makeRotor(pivot, "LatencyRotorDelayed", Settings.LATENCY_ROTOR_RADIUS, ROTOR_SPEED)
+
+	Folder.Parent = workspace
+
 	local latencySamples = {} :: {[Player]: {number}}
 
 	Players.PlayerRemoving:Connect(function(player)
 		latencySamples[player] = nil
 	end)
 
-	local delta = Settings.LATENCY_DUMMY_HIDE_OFFSET
-	torso1.CFrame += delta
-	torso2.CFrame += delta
-	platformPart.CFrame += delta
-
-	Folder.Parent = workspace
-
-	PhysicsService:RegisterCollisionGroup("LatencyDummy1")
-	PhysicsService:RegisterCollisionGroup("LatencyDummy2")
-	PhysicsService:CollisionGroupSetCollidable("LatencyDummy1", "LatencyDummy2", false)
-
-	setDummyCollisionGroup(dummy1, "LatencyDummy1")
-	setDummyCollisionGroup(dummy2, "LatencyDummy2")
-	unanchorDummy(dummy1)
-	unanchorDummy(dummy2)
-
-	SpinNPC(dummy1)
-	SpinNPC(dummy2)
-
-	Remote.OnServerEvent:Connect(function(player: Player, elapsed: number)
+	Remote.OnServerEvent:Connect(function(player: Player, latency: number)
 		--NaN is dropped rather than clamped: math.clamp propagates it, and a single NaN
 		--sample would poison the averaged attribute and disable rewinding for this player
-		if typeof(elapsed) ~= "number" or elapsed ~= elapsed then
+		if typeof(latency) ~= "number" or latency ~= latency then
 			return
 		end
 
-		local sample = math.clamp(elapsed + LATENCY_OFFSET, 0, EFFECTIVE_MAX_LATENCY)
+		local sample = math.clamp(latency + LATENCY_OFFSET, 0, EFFECTIVE_MAX_LATENCY)
 
 		local samples = latencySamples[player]
 		if not samples then

@@ -1,39 +1,19 @@
 --!strict
+-- Measures how far behind this client's replicated view runs and reports it to the server.
+-- See central/README.md, "How Character Latency Is Measured".
 local RunService = game:GetService("RunService")
 
 local Settings = require(script.Parent.Settings)
-local SpinNPC = require(script.Parent.SpinNPC)
 
 local CentralClient = {}
 
 local hasStarted = false
 
--- Finds the torso part, handling both R6 ("Torso") and R15 ("UpperTorso") rigs.
-local function getTorso(model: Model): BasePart
-	local part = model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
-	if part and part:IsA("BasePart") then
-		return part
-	end
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		local root = humanoid.RootPart
-		if root then
-			return root
-		end
-	end
-	error(("%s has no Torso/UpperTorso and no HumanoidRootPart"):format(model:GetFullName()))
-end
-
--- Angle (radians) of `pos` around `centerPos`, in the XZ (horizontal) plane.
-local function getAngle(pos: Vector3, centerPos: Vector3): number
-	return math.atan2(pos.Z - centerPos.Z, pos.X - centerPos.X)
-end
-
--- Wraps an angle into (-pi, pi].
-local function normalizeAngle(angle: number): number
-	angle = angle % (2 * math.pi)
-	if angle > math.pi then
-		angle -= 2 * math.pi
+-- Wraps an angle in degrees into (-180, 180].
+local function normalizeDegrees(angle: number): number
+	angle = angle % 360
+	if angle > 180 then
+		angle -= 360
 	end
 	return angle
 end
@@ -57,71 +37,51 @@ function CentralClient.Start()
 	end
 	local Remote = Folder:WaitForChild("CharacterLatencyRemote") :: RemoteEvent
 
-	local dummy1, dummy2 = Folder:WaitForChild("LatencyDummyPredicted"), Folder:WaitForChild("LatencyDummyDelayed")
-	local torso1, torso2 = dummy1:WaitForChild("Torso"), dummy2:WaitForChild("Torso")
-	local center = dummy1:WaitForChild("RadiusCenter").Value
+	local predicted = Folder:WaitForChild("LatencyRotorPredicted") :: BasePart
+	local delayed = Folder:WaitForChild("LatencyRotorDelayed") :: BasePart
+	local predictedHinge = predicted:WaitForChild("Hinge") :: HingeConstraint
+	local delayedHinge = delayed:WaitForChild("Hinge") :: HingeConstraint
 
-	SpinNPC(dummy1)
-	SpinNPC(dummy2)
+	-- The predicted rotor is simulated ahead, at this client's present; the other is shown from
+	-- the server's state, as far in the past as every other replicated part. On the server they
+	-- always share an angle, so the angle between them here, over the rotor speed, is that delay.
+	RunService:SetPredictionMode(predicted, Enum.PredictionMode.On)
+	RunService:SetPredictionMode(delayed, Enum.PredictionMode.Off)
 
-	RunService:SetPredictionMode(torso1, Enum.PredictionMode.On)
-	RunService:SetPredictionMode(torso2, Enum.PredictionMode.Off)
+	local SPEED_DEGREES = math.deg(Settings.LATENCY_ROTOR_SPEED)
+	local REPORT_INTERVAL = Settings.LATENCY_REPORT_INTERVAL
 
-	local ANGLE_EPSILON = Settings.LATENCY_ANGLE_EPSILON
-	local TIMEOUT = Settings.LATENCY_MEASURE_TIMEOUT
-	local PAUSE_BETWEEN_MEASUREMENTS = Settings.LATENCY_MEASURE_PAUSE
-
-	-- measurement state, carried across frames
-	local measuring = false
-	local startTime = 0
-	local targetAngle = 0
-	local prevDiff: number? = nil
-	local nextMeasureTime = 0 -- time() at which we're allowed to start the next measurement
+	local sum = 0
+	local count = 0
+	local nextReport = time() + REPORT_INTERVAL
 
 	RunService.PostSimulation:Connect(function()
+		-- mid-resimulation the predicted rotor is somewhere in the past
+		if RunService:IsResimulating() then
+			return
+		end
+		-- until prediction takes over (and if it ever stops), both rotors show the same delayed
+		-- state and the gap would read as no latency
+		if RunService:GetPredictionStatus(predicted) ~= Enum.PredictionStatus.Predicted then
+			return
+		end
+
+		local gap = normalizeDegrees(predictedHinge.CurrentAngle - delayedHinge.CurrentAngle)
+		local latency = gap / SPEED_DEGREES
+		if latency >= 0 then
+			sum += latency
+			count += 1
+		end
+
 		local now = time()
-
-		if not measuring then
-			if now < nextMeasureTime then
-				return
+		if now >= nextReport then
+			nextReport = now + REPORT_INTERVAL
+			if count > 0 then
+				Remote:FireServer(sum / count)
 			end
-
-			-- start a new measurement: record dummy1's torso position right now
-			local recordedPosition = getTorso(dummy1).Position
-			targetAngle = getAngle(recordedPosition, center)
-			startTime = now
-			prevDiff = nil
-			measuring = true
-			return
+			sum = 0
+			count = 0
 		end
-
-		-- currently measuring
-		if now - startTime > TIMEOUT then
-			measuring = false
-			nextMeasureTime = now + PAUSE_BETWEEN_MEASUREMENTS
-			return
-		end
-
-		local torso2Position = getTorso(dummy2).Position
-		local angle2 = getAngle(torso2Position, center)
-		local rawDiff = normalizeAngle(angle2 - targetAngle)
-
-		-- within the tolerance band, or a sign change (crossed over) since last frame
-		local withinMargin = math.abs(rawDiff) <= ANGLE_EPSILON
-		local crossed = prevDiff ~= nil and (
-			((prevDiff :: number) > 0 and rawDiff <= 0) or ((prevDiff :: number) < 0 and rawDiff >= 0)
-		)
-
-		if withinMargin or crossed then
-			local elapsed = now - startTime
-			Remote:FireServer(elapsed)
-
-			measuring = false
-			nextMeasureTime = now + PAUSE_BETWEEN_MEASUREMENTS
-			return
-		end
-
-		prevDiff = rawDiff
 	end)
 end
 
