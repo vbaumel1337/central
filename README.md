@@ -246,7 +246,7 @@ how far back its own shots are rewound, bounded by `MAX_LATENCY`. Treat
 
 ## Hitbox History
 
-The last `FRAME_CAP` simulation frames (default 64) are kept. They are bounded
+The last `FRAME_CAP` simulation frames (default 40) are kept. They are bounded
 by a single tree, built on Bolt's
 [temporal tree addon](https://unityjaeger.github.io/Bolt/guides/temporal_tree/):
 each part owns one leaf (a tagged Model owns one leaf for all of its parts)
@@ -280,8 +280,9 @@ Three things follow from the single-leaf design:
 [above](#how-character-latency-is-measured)) is clamped to a derived
 `LATENCY_CEILING`: a query resolves the player's rewound frame plus
 `frameRange` frames either side, and the older side has to still be inside the
-ring. At defaults that's ~1.033s, above the authored `MAX_LATENCY` default of
-1s, so out-of-the-box behavior is unchanged. `MAX_LATENCY` can still lower the
+ring. With `FRAME_CAP` 40 that's 39/60 = 0.65s at a frame range of 0, matching
+the authored `MAX_LATENCY` default of 0.65s, and ~0.633s at the default frame
+range of 1, which clamps `MAX_LATENCY` to it. `MAX_LATENCY` can still lower the
 effective cap; it can't author a value the ring can't honor, and
 `CharacterLatency.Start` warns once at startup if it tries to.
 
@@ -518,8 +519,8 @@ runtime, is the safe way to change a default.
 | `HITBOX_TAG` | `"CompensatedHitbox"` | `CollectionService` tag marking a part as lag-compensated. |
 | `OWNER_ATTRIBUTE` | `"HitboxOwner"` | Attribute holding a hitbox's owning player's `Name`. |
 | `LATENCY_ATTRIBUTE` | `"PartLatency"` | Attribute Central writes each player's averaged latency to. |
-| `FRAME_CAP` | `64` | Depth of the hitbox history ring, in simulation frames. See [Hitbox History](#hitbox-history). |
-| `LATENCY_CEILING` | *derived* ≈ `1.033s` | What the ring can actually service: `FRAME_CAP` less the widest default frame range. `MAX_LATENCY` is clamped to this. |
+| `FRAME_CAP` | `40` | Depth of the hitbox history ring, in simulation frames. See [Hitbox History](#hitbox-history). |
+| `LATENCY_CEILING` | *derived* ≈ `0.633s` (`0.65s` at frame range 0) | What the ring can actually service: `FRAME_CAP` less the widest default frame range. `MAX_LATENCY` is clamped to this. |
 | `AABB_PADDING` | `1` | Slack (studs) around each leaf in the history tree, so a part can move a little before its leaf is rewritten. |
 | `TEMPORAL_BUCKETS` | `4` | Slots the temporal tree cuts the history into. More gives tighter leaves for slightly more work per sample. |
 | `TREE_REBUILD_CHECK_FRAMES` | `600` | How often (frames) the history tree is checked for, and given, a partial rebuild. |
@@ -528,7 +529,7 @@ runtime, is the safe way to change a default.
 | `PREFER_NEAREST_FRAME` | `true` | Tie-break when several frames in range produce a hit: `true` = nearest frame wins regardless of distance; `false` = spatially closest wins, ties to nearer frame. |
 | `LATENCY_OFFSET` | `0` | Seconds added to each raw latency sample before clamp/average; bias compensation earlier/later. |
 | `LATENCY_SAMPLE_WINDOW` | `5` | How many recent client reports are averaged into `LATENCY_ATTRIBUTE`. |
-| `MAX_LATENCY` | `1` | Upper clamp (s) on a reported latency sample, itself clamped to `LATENCY_CEILING`; bounds how far a modified client can push its own rewind. |
+| `MAX_LATENCY` | `0.65` | Upper clamp (s) on a reported latency sample, itself clamped to `LATENCY_CEILING`; bounds how far a modified client can push its own rewind. |
 | `LATENCY_RIG_POSITION` | `Vector3.new(0, 13337, 0)` | Where the two latency rotors spin, off-map. |
 | `LATENCY_ROTOR_RADIUS` | `25` | Studs from the pivot to each latency rotor. |
 | `LATENCY_ROTOR_SPEED` | `1` | Rotor speed (rad/s). Must stay below `π / MAX_LATENCY`, or a delay of half a revolution or more reads as a smaller one; `CharacterLatency.Start` warns if it doesn't. |

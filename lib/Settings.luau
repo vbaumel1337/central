@@ -7,7 +7,7 @@ local StepFrequency = Enum.StepFrequency.Hz60
 -- Depth of the hitbox history ring, in simulation frames. One Bolt temporal tree bounds the whole
 -- ring: each part has a single leaf covering everywhere it has been within it -- see
 -- central/README.md's "Hitbox History" section for the full design.
-local FRAME_CAP = 64
+local FRAME_CAP = 40
 
 local RAYCAST_FRAME_RANGE = 1
 local COLLISION_FRAME_RANGE = 1
@@ -64,7 +64,7 @@ local Settings = {
 
     LATENCY_OFFSET = 0, -- seconds added to the clamped latency measurement before it's stored
     LATENCY_SAMPLE_WINDOW = 5, -- number of recent remote reports averaged into the latency attribute
-    MAX_LATENCY = 1, -- seconds; clamps client-reported latency stamps, itself clamped to LATENCY_CEILING
+    MAX_LATENCY = 0.65, -- seconds; clamps client-reported latency stamps, itself clamped to LATENCY_CEILING
     LATENCY_RIG_POSITION = Vector3.new(0, 13337, 0), -- where the latency-measurement rotors spin, out of the playable map
     LATENCY_ROTOR_RADIUS = 25, -- studs from the pivot to each latency rotor
     LATENCY_ROTOR_SPEED = 1, -- rad/s; must stay below pi / MAX_LATENCY, or large delays read as small ones
