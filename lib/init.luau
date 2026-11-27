@@ -217,6 +217,23 @@ local function mergeSetUnique(result: {BasePart}, extra: {[BasePart]: any})
     end
 end
 
+-- Each part's CFrame as an overlap query saw it: a part the historical pass matched gets the
+-- CFrame of the frame it matched in (where the player saw it), any other its current CFrame.
+local function seenCFrames(result: {BasePart}, historical: {[BasePart]: any}?): {[BasePart]: CFrame}
+    local cframes: {[BasePart]: CFrame} = {}
+    if historical then
+        for part, hitbox in historical do
+            cframes[part] = hitbox.cframe
+        end
+    end
+    for _, part in result do
+        if not cframes[part] then
+            cframes[part] = part.CFrame
+        end
+    end
+    return cframes
+end
+
 local function raycastExcludeRetry(origin: Vector3, direction: Vector3, params: RaycastParams, check: (BasePart) -> boolean): (RaycastResult?, number?)
     local unit = direction.Unit
     local remainingLength = direction.Magnitude
@@ -488,16 +505,21 @@ function Central.SimpleShapecast(player:Player, part:Part, direction:Vector3, ra
     return distance, instance
 end
 
-function Central.GetBoundsInRadius(player:Player, position:Vector3, radius:number, overlapParams:OverlapParams?, querySettings: QueryConfiguration?) : {BasePart}
+-- Overlap queries (GetBoundsInRadius, GetPartBoundsInBox, GetPartsInPart) also return each
+-- part's CFrame as the query saw it: on the server, a part matched in the player's past frames
+-- gets that frame's CFrame (where the player saw it), any other part its current one; on the
+-- client, every part its current CFrame.
+function Central.GetBoundsInRadius(player:Player, position:Vector3, radius:number, overlapParams:OverlapParams?, querySettings: QueryConfiguration?) : ({BasePart}, {[BasePart]: CFrame})
     local result = if isServer
         then liveWorldOverlap(function(p) return workspace:GetPartBoundsInRadius(position, radius, p) end, overlapParams, querySettings and querySettings.check)
         else workspace:GetPartBoundsInRadius(position, radius, overlapParams)
 
-
+    local serverResult = nil
     if isServer then
-        local serverResult = CentralServer.QueryPlayerShape(player, CFrame.new(position), bolt.create_sphere(radius), querySettings and querySettings.frameRange, overlapParams, querySettings and querySettings.check)
+        serverResult = CentralServer.QueryPlayerShape(player, CFrame.new(position), bolt.create_sphere(radius), querySettings and querySettings.frameRange, overlapParams, querySettings and querySettings.check)
         mergeSetUnique(result, serverResult)
     end
+    local cframes = seenCFrames(result, serverResult)
 
     if DEBUG_MODE and #result > 0 then
         pushDebugDraw(function()
@@ -506,24 +528,26 @@ function Central.GetBoundsInRadius(player:Player, position:Vector3, radius:numbe
 
             visualizer.next_color(DEBUG_HIT_COLOR)
             for _, part in result do
-                visualizer.components.box(part.CFrame, bolt.create_box(part.Size))
+                visualizer.components.box(cframes[part], bolt.create_box(part.Size))
             end
         end)
     end
 
-    return result
+    return result, cframes
 end
 
-function Central.GetPartBoundsInBox(player:Player, cframe:CFrame, size:Vector3, overlapParams:OverlapParams?, querySettings: QueryConfiguration?) : {BasePart}
+function Central.GetPartBoundsInBox(player:Player, cframe:CFrame, size:Vector3, overlapParams:OverlapParams?, querySettings: QueryConfiguration?) : ({BasePart}, {[BasePart]: CFrame})
     local result = if isServer
         then liveWorldOverlap(function(p) return workspace:GetPartBoundsInBox(cframe, size, p) end, overlapParams, querySettings and querySettings.check)
         else workspace:GetPartBoundsInBox(cframe, size, overlapParams);
 
 
+    local serverResult = nil
     if isServer then
-        local serverResult = CentralServer.QueryPlayerShape(player, cframe, bolt.create_box(size), querySettings and querySettings.frameRange, overlapParams, querySettings and querySettings.check)
+        serverResult = CentralServer.QueryPlayerShape(player, cframe, bolt.create_box(size), querySettings and querySettings.frameRange, overlapParams, querySettings and querySettings.check)
         mergeSetUnique(result, serverResult)
     end
+    local cframes = seenCFrames(result, serverResult)
 
     if DEBUG_MODE and #result > 0 then
         pushDebugDraw(function()
@@ -532,23 +556,25 @@ function Central.GetPartBoundsInBox(player:Player, cframe:CFrame, size:Vector3, 
 
             visualizer.next_color(DEBUG_HIT_COLOR)
             for _, part in result do
-                visualizer.components.box(part.CFrame, bolt.create_box(part.Size))
+                visualizer.components.box(cframes[part], bolt.create_box(part.Size))
             end
         end)
     end
 
-    return result
+    return result, cframes
 end
 
-function Central.GetPartsInPart(player:Player, part:Part, overlapParams:OverlapParams?, querySettings: QueryConfiguration?) : {BasePart}
+function Central.GetPartsInPart(player:Player, part:Part, overlapParams:OverlapParams?, querySettings: QueryConfiguration?) : ({BasePart}, {[BasePart]: CFrame})
     local result = if isServer
         then liveWorldOverlap(function(p) return workspace:GetPartsInPart(part, p) end, overlapParams, querySettings and querySettings.check)
         else workspace:GetPartsInPart(part, overlapParams)
 
+    local serverResult = nil
     if isServer then
-        local serverResult = CentralServer.QueryPlayerShape(player, part.CFrame, bolt.create_from_part(part), querySettings and querySettings.frameRange, overlapParams, querySettings and querySettings.check)
+        serverResult = CentralServer.QueryPlayerShape(player, part.CFrame, bolt.create_from_part(part), querySettings and querySettings.frameRange, overlapParams, querySettings and querySettings.check)
         mergeSetUnique(result, serverResult)
     end
+    local cframes = seenCFrames(result, serverResult)
 
     if DEBUG_MODE and #result > 0 then
         pushDebugDraw(function()
@@ -557,12 +583,12 @@ function Central.GetPartsInPart(player:Player, part:Part, overlapParams:OverlapP
 
             visualizer.next_color(DEBUG_HIT_COLOR)
             for _, otherPart in result do
-                visualizer.components.box(otherPart.CFrame, bolt.create_box(otherPart.Size))
+                visualizer.components.box(cframes[otherPart], bolt.create_box(otherPart.Size))
             end
         end)
     end
 
-    return result
+    return result, cframes
 end
 
 return Central
