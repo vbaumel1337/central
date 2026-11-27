@@ -9,8 +9,8 @@ local StepFrequency = Enum.StepFrequency.Hz60
 -- central/README.md's "Hitbox History" section for the full design.
 local FRAME_CAP = 40
 
-local RAYCAST_FRAME_RANGE = 1
-local COLLISION_FRAME_RANGE = 1
+local RAYCAST_FRAME_RANGE = 0
+local COLLISION_FRAME_RANGE = 0
 
 -- Enum.StepFrequency members are all named "Hz<N>" (Hz1, Hz5, Hz10, Hz15, Hz30, Hz60), so this
 -- stays correct if Roblox adds a member, unlike a hardcoded name -> Hz lookup table.

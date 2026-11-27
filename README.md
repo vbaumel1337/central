@@ -280,9 +280,9 @@ Three things follow from the single-leaf design:
 [above](#how-character-latency-is-measured)) is clamped to a derived
 `LATENCY_CEILING`: a query resolves the player's rewound frame plus
 `frameRange` frames either side, and the older side has to still be inside the
-ring. With `FRAME_CAP` 40 that's 39/60 = 0.65s at a frame range of 0, matching
-the authored `MAX_LATENCY` default of 0.65s, and ~0.633s at the default frame
-range of 1, which clamps `MAX_LATENCY` to it. `MAX_LATENCY` can still lower the
+ring. At defaults (`FRAME_CAP` 40, frame range 0) that's 39/60 = 0.65s,
+matching the authored `MAX_LATENCY` default of 0.65s. Each extra frame of range
+takes a frame off it (~0.633s at a range of 1). `MAX_LATENCY` can still lower the
 effective cap; it can't author a value the ring can't honor, and
 `CharacterLatency.Start` warns once at startup if it tries to.
 
@@ -520,12 +520,12 @@ runtime, is the safe way to change a default.
 | `OWNER_ATTRIBUTE` | `"HitboxOwner"` | Attribute holding a hitbox's owning player's `Name`. |
 | `LATENCY_ATTRIBUTE` | `"PartLatency"` | Attribute Central writes each player's averaged latency to. |
 | `FRAME_CAP` | `40` | Depth of the hitbox history ring, in simulation frames. See [Hitbox History](#hitbox-history). |
-| `LATENCY_CEILING` | *derived* ≈ `0.633s` (`0.65s` at frame range 0) | What the ring can actually service: `FRAME_CAP` less the widest default frame range. `MAX_LATENCY` is clamped to this. |
+| `LATENCY_CEILING` | *derived* = `0.65s` | What the ring can actually service: `FRAME_CAP` less the widest default frame range. `MAX_LATENCY` is clamped to this. |
 | `AABB_PADDING` | `1` | Slack (studs) around each leaf in the history tree, so a part can move a little before its leaf is rewritten. |
 | `TEMPORAL_BUCKETS` | `4` | Slots the temporal tree cuts the history into. More gives tighter leaves for slightly more work per sample. |
 | `TREE_REBUILD_CHECK_FRAMES` | `600` | How often (frames) the history tree is checked for, and given, a partial rebuild. |
-| `RAYCAST_FRAME_RANGE` | `1` | Default `querySettings.frameRange` for `Raycast`. |
-| `COLLISION_FRAME_RANGE` | `1` | Default `querySettings.frameRange` for `Shapecast`/`SimpleShapecast`/overlap. |
+| `RAYCAST_FRAME_RANGE` | `0` | Default `querySettings.frameRange` for `Raycast`. |
+| `COLLISION_FRAME_RANGE` | `0` | Default `querySettings.frameRange` for `Shapecast`/`SimpleShapecast`/overlap. |
 | `PREFER_NEAREST_FRAME` | `true` | Tie-break when several frames in range produce a hit: `true` = nearest frame wins regardless of distance; `false` = spatially closest wins, ties to nearer frame. |
 | `LATENCY_OFFSET` | `0` | Seconds added to each raw latency sample before clamp/average; bias compensation earlier/later. |
 | `LATENCY_SAMPLE_WINDOW` | `5` | How many recent client reports are averaged into `LATENCY_ATTRIBUTE`. |
