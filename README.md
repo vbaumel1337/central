@@ -234,6 +234,14 @@ used before; the client's prediction of a walking NPC drifted from the
 server's, causing a rollback about every 0.4 s, and their steering spiralled
 outward until they walked off their platform.
 
+Keep the rotors slow at the rim (`LATENCY_ROTOR_RADIUS * LATENCY_ROTOR_SPEED`
+under about 3 studs/s). Under Server Authority the client's prediction timing
+shifts by a frame or two every few seconds, and anything predicted that moved
+0.1 studs or more in that time mispredicts, rolling the client back. At the old
+25-stud radius (25 studs/s) the predicted rotor did that on every shift, on
+every client, even for players standing still. The latency reading comes from
+the hinge angle, so the radius doesn't change it.
+
 The server discards invalid samples, adds `Settings.LATENCY_OFFSET` (change this value if you feel the measures are a bit off, by default its 0), clamps
 into `[0, Settings.MAX_LATENCY]`, and averages the last
 `Settings.LATENCY_SAMPLE_WINDOW` samples into `Settings.LATENCY_ATTRIBUTE`,
@@ -531,7 +539,7 @@ runtime, is the safe way to change a default.
 | `LATENCY_SAMPLE_WINDOW` | `5` | How many recent client reports are averaged into `LATENCY_ATTRIBUTE`. |
 | `MAX_LATENCY` | `0.65` | Upper clamp (s) on a reported latency sample, itself clamped to `LATENCY_CEILING`; bounds how far a modified client can push its own rewind. |
 | `LATENCY_RIG_POSITION` | `Vector3.new(0, 13337, 0)` | Where the two latency rotors spin, off-map. |
-| `LATENCY_ROTOR_RADIUS` | `25` | Studs from the pivot to each latency rotor. |
+| `LATENCY_ROTOR_RADIUS` | `1` | Studs from the pivot to each latency rotor. Keep it small (see below). |
 | `LATENCY_ROTOR_SPEED` | `1` | Rotor speed (rad/s). Must stay below `π / MAX_LATENCY`, or a delay of half a revolution or more reads as a smaller one; `CharacterLatency.Start` warns if it doesn't. |
 | `LATENCY_REPORT_INTERVAL` | `0.5` | Seconds of measurement the client averages into each report it sends. |
 | `RAYCAST_MARGIN` | `1e-4` | Slack added to the live-hit distance before the historical query runs, so a flush hitbox still registers. |

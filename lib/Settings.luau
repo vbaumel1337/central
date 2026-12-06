@@ -66,7 +66,10 @@ local Settings = {
     LATENCY_SAMPLE_WINDOW = 5, -- number of recent remote reports averaged into the latency attribute
     MAX_LATENCY = 0.65, -- seconds; clamps client-reported latency stamps, itself clamped to LATENCY_CEILING
     LATENCY_RIG_POSITION = Vector3.new(0, 13337, 0), -- where the latency-measurement rotors spin, out of the playable map
-    LATENCY_ROTOR_RADIUS = 25, -- studs from the pivot to each latency rotor
+    -- studs from the pivot to each latency rotor. Keep radius * LATENCY_ROTOR_SPEED small (under
+    -- ~3 studs/s): the client's prediction timing shifts by a frame or two now and then, and a
+    -- rotor that moves 0.1 studs or more in that time mispredicts and rolls every client back
+    LATENCY_ROTOR_RADIUS = 1,
     LATENCY_ROTOR_SPEED = 1, -- rad/s; must stay below pi / MAX_LATENCY, or large delays read as small ones
     LATENCY_REPORT_INTERVAL = 0.5, -- seconds of measurement the client averages into each report
 
