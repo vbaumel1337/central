@@ -302,28 +302,11 @@ effective cap; it can't author a value the ring can't honor, and
 
 ## Performance
 
-> **These tables predate the temporal tree.** Everything below this note was
-> measured on the previous design (history grouped into blocks, one tree per
-> block, here called "union hitboxes" / "New"), and has not been regenerated.
-> The temporal-tree numbers so far, from the same benchmark (400 hitboxes, all
-> moving every frame, each implementation in its own Play session):
->
-> | | previous (union blocks) | temporal tree |
-> |---|---|---|
-> | `UpdateFrame` | ~480 µs | ~580 µs |
-> | Raycast, hit | 2.3 µs | 5.1 µs |
-> | Raycast, miss | 1.1 µs | 1.4 µs |
-> | SimpleShapecast, hit | 3.7 µs | 4.8 µs |
-> | SimpleShapecast, miss | 1.2 µs | 1.4 µs |
->
-> Both remain ahead of the original one-tree-per-frame design on
-> `UpdateFrame` (~840 µs in a mixed session).
-
 ### Tagged Models (groups)
 
-`bench/autobench.py --group-size N` registers every N consecutive grid parts as
-one group; `--group-layout cluster` also moves a group's parts together, inside
-a few studs of each other, the way a character's parts move. Figures are
+In these figures, a group is N consecutive parts of a grid. "Clustered" moves a
+group's parts together, inside a few studs of each other, the way a character's
+parts move. Figures are
 microseconds (`UpdateFrame` per frame, the rest per query), the best of 3
 launches, all hitboxes moving every frame, in Studio's edit mode, so only
 compare them with each other. "Ungrouped" is the same implementation with every
@@ -351,144 +334,7 @@ part tagged on its own, run in the same session.
   rows): every candidate Model has its members tested one by one. A Model is
   worth tagging when its parts stay close together.
 
-Measured server-side in a Studio Play session: a grid of anchored hitbox
-parts (7 studs apart), all moved every frame, at default settings
-(`FRAME_CAP = 80`, `UNION_SIZE = 16`, `UNIONS_PER_PART = 5`, frame range `1`,
-`PREFER_NEAREST_FRAME = true`), compared against `bench/reference/HistoricalHitboxesRef` — the
-pre-union-hitboxes implementation, kept frozen for exactly this comparison
-(see `tests/DifferentialHarness.luau`, `bench/Benchmark.luau`). A Studio Play
-session has more overhead than a packaged dedicated server, so treat absolute
-numbers as directional; the ratios between old and new are what to trust.
-Absolute numbers will also move with hardware.
-
-**`UpdateFrame`** (the cost this redesign targets, paid once per simulation
-step regardless of querying) drops 25–40%:
-
-| hitboxes | ref (µs/hitbox) | new (µs/hitbox) | speedup |
-|---|---|---|---|
-| 100 | 3.71 | 2.82 | 1.32× |
-| 400 | 4.13 | 2.98 | 1.39× |
-| 1000 | 4.60 | 3.28 | 1.40× |
-
-That's a real win, but smaller than the naive "every frame pays for a tree
-op that should almost never fire" framing suggests: property reads
-(`part.CFrame`/`part.CanCollide`, unavoidable by any tree design) are roughly
-half of `UpdateFrame`'s cost, not the tree operations, so the redesign can
-only ever attack the other half.
-
-**Raycast query cost** gets measurably *worse* before accounting for one
-more thing: a union leaf's envelope can cover up to `UNION_SIZE` frames of
-sweep, so a tree candidate is a much weaker signal of relevance than it was
-with one leaf per frame, meaning more candidates now reach the expensive
-oriented test (`bolt.raycast.box`/GJK) per query. A cheap AABB pre-filter
-against each candidate's exact per-frame box (already computed as a
-byproduct of the union math, just reused) claws most of that back for
-`Raycast`. It isn't implemented for `Shapecast`/`SimpleShapecast`/
-`QueryShape` yet (would need the same idea: a swept-AABB or shape-AABB test
-ahead of the GJK call), which shows in the sheets below.
-
-**Whole-frame cost sheets**: each cell is `UpdateFrame` plus the stated
-number of queries that frame, as % of one Hz60 step (16667 µs), median of 7
-batches of 20 timed frames (median rather than mean specifically so one
-outlier batch doesn't skew the cell — see `bench/Benchmark.luau`'s
-`measureBatched`). Row 0 hitboxes isolates query overhead against empty
-trees; column 0 queries isolates `UpdateFrame` alone. Generated with
-`bench/RunBenchmarkSheets.luau`.
-
-Rows stop at 100 hitboxes, not the design notes' suggested 10000. A
-10000-hitbox row crashed a live Studio session outright. 1000 hitboxes ran,
-but only cleanly when measured as its own short, freshly-started Play
-session — combined into one longer run alongside the other rows, that tier
-picked up unexplained, non-reproducible spikes (a bad batch landing near the
-statistical median), and *more* batches made it worse, not better, which
-points at cumulative session-level interference building up over a
-longer-running script rather than ordinary measurement noise. Rows 0–100
-below were unconditionally stable across every run, combined or isolated;
-1000+ needs a clean, isolated session per row to trust, so it's left out of
-the published sheets. The `UpdateFrame`-only comparison above already covers
-that scale reliably.
-
-**Raycast**
-
-*Ref (pre-union-hitboxes):*
-
-| hitboxes | 0 | 1 | 10 | 100 | 1000 |
-|---|---|---|---|---|---|
-| 0 | 0.00% | 0.00% | 0.02% | 0.61% | 5.44% |
-| 1 | 0.01% | 0.02% | 0.04% | 0.57% | 5.52% |
-| 10 | 0.18% | 0.19% | 0.26% | 1.20% | 9.93% |
-| 100 | 2.25% | 2.37% | 2.53% | 3.41% | 11.33% |
-
-*New (union hitboxes, with the raycast pre-filter):*
-
-| hitboxes | 0 | 1 | 10 | 100 | 1000 |
-|---|---|---|---|---|---|
-| 0 | 0.00% | 0.01% | 0.07% | 0.56% | 5.56% |
-| 1 | 0.02% | 0.02% | 0.10% | 0.69% | 6.31% |
-| 10 | 0.18% | 0.18% | 0.35% | 1.30% | 11.98% |
-| 100 | 1.81% | 2.14% | 2.16% | 3.75% | 14.84% |
-
-New's 0-query column (pure `UpdateFrame`) is lower than Ref's at every
-hitbox count here, matching the focused comparison above. The pre-filter
-keeps New close to Ref through moderate query counts; at 1000 queries/frame
-New runs a bit ahead of Ref at 100 hitboxes (14.84% vs. 11.33%) — the
-pre-filter's own small per-call cost showing through once query volume gets
-large relative to how little broad-phase work there is to save.
-
-**SimpleShapecast** (no pre-filter yet — this is the gap a future pass would close)
-
-*Ref:*
-
-| hitboxes | 0 | 1 | 10 | 100 | 1000 |
-|---|---|---|---|---|---|
-| 0 | 0.00% | 0.00% | 0.03% | 0.67% | 6.21% |
-| 1 | 0.01% | 0.02% | 0.05% | 0.81% | 7.02% |
-| 10 | 0.18% | 0.22% | 0.45% | 2.87% | 22.32% |
-| 100 | 2.39% | 2.29% | 2.59% | 4.55% | 24.00% |
-
-*New:*
-
-| hitboxes | 0 | 1 | 10 | 100 | 1000 |
-|---|---|---|---|---|---|
-| 0 | 0.00% | 0.01% | 0.08% | 0.71% | 5.82% |
-| 1 | 0.02% | 0.03% | 0.09% | 0.85% | 10.48% |
-| 10 | 0.17% | 0.20% | 0.48% | 2.67% | 28.48% |
-| 100 | 1.91% | 2.11% | 2.38% | 5.20% | 33.54% |
-
-Without a pre-filter, New's `SimpleShapecast` column climbs faster than
-Ref's as query count grows — clearest at 100 hitboxes/1000 queries (33.54%
-vs. Ref's 24.00%), and already visible at 10 hitboxes (28.48% vs. 22.32%).
-Fatter envelopes mean more candidates reach GJK, and nothing narrows them
-first. This is the case for extending the raycast pre-filter's idea to the
-shapecast paths.
-
-The tables below (query-shape routine costs, narrow-phase behavior on a
-direct hit vs. a grazing contact) describe the exact-test code paths, which
-this redesign didn't touch, so they're carried over unchanged from the
-pre-union-hitboxes measurement:
-
-**Closest-hit queries used to be flat in hitbox count** — 16× the hitboxes
-cost the same, because the tree pruned to the closest hit during traversal.
-That still roughly holds for `HistoricalHitboxesRef`; for the union-tree
-implementation it's now closer to flat-with-a-slope (see the raycast table
-above) — fatter envelopes mean the traversal prunes less aggressively as the
-candidate count grows, even with the pre-filter in front of the exact test.
-
-What actually moves the cost within a single query: **whether the cast
-connects** (400 hitboxes, narrow-phase-only — this table predates the
-union-tree change and the exact-test code paths it measures are unchanged by
-it).
-A clean hit bounds the search so everything farther is skipped; a grazing
-shapecast never establishes that bound, so every candidate gets tested
-(~10× a direct hit):
-
-| | `Raycast` | `Shapecast` | `SimpleShapecast` |
-|---|---|---|---|
-| direct hit | 0.97 µs | 1.54 µs | 1.39 µs |
-| grazing contact | 1.28 µs | 14.65 µs | 14.20 µs |
-| empty space | 0.76 µs | 1.02 µs | 0.92 µs |
-
-And for overlap queries, **which shape you query with**: a hitbox is
+For overlap queries, what matters is **which shape you query with**: a hitbox is
 always a box, so the test is box × your shape; box/sphere/capsule get a
 dedicated routine 1.5–5× faster than the GJK fallback everything else uses:
 
@@ -506,8 +352,8 @@ hot path if the exact silhouette doesn't matter. Overlap cost overall tracks
 how many hitboxes fall *inside* the query volume, not how many exist.
 
 If you need to cut cost, reduce how many parts carry `Settings.HITBOX_TAG` —
-adding query volume is comparatively cheap, per the raycast crossover point
-above. (One caveat: the history tree is checked for a partial rebuild every
+recording every hitbox is a cost you pay each frame, whether or not anything
+queries it. (One caveat: the history tree is checked for a partial rebuild every
 `TREE_REBUILD_CHECK_FRAMES` frames; rare, so it shows up in the tail, not the
 median.)
 

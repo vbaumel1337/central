@@ -5,11 +5,8 @@ wally.lock
 !examples/*.rbxl
 globalTypes.d.luau
 
-# scratch files of bench/autobench.py (generated config and place files)
-bench/auto/.work/
-
-# benchmark result dumps written by bench/autobench.py
-bench/results/
+# benchmarking tools and results, kept local
+bench/
 
 # Claude Code settings
 .claude/
