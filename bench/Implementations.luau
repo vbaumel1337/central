@@ -23,6 +23,9 @@ return function(central: Instance): {[string]: Implementation}
 
 	local list: {[string]: Implementation} = {}
 
+	-- the frozen and superseded implementations in bench/reference, which the package doesn't ship
+	local reference = script.Parent:FindFirstChild("Reference")
+
 	local current = require((server :: any).HistoricalHitboxes) :: any
 	list.Current = {
 		name = "Current",
@@ -32,7 +35,7 @@ return function(central: Instance): {[string]: Implementation}
 		end,
 	}
 
-	local refModule = server:FindFirstChild("HistoricalHitboxesRef")
+	local refModule = reference and reference:FindFirstChild("HistoricalHitboxesRef")
 	if refModule then
 		local ref = require(refModule :: any) :: any
 		-- master's settings exactly (FRAME_CAP = 60, AABB_PADDING = 1), the ones it shipped with
@@ -59,7 +62,7 @@ return function(central: Instance): {[string]: Implementation}
 		}
 	end
 
-	local unionModule = server:FindFirstChild("HistoricalHitboxesUnion")
+	local unionModule = reference and reference:FindFirstChild("HistoricalHitboxesUnion")
 	if unionModule then
 		local union = require(unionModule :: any) :: any
 		-- the per-block union trees, at the settings last tuned for them

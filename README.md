@@ -21,7 +21,7 @@ Add to your `wally.toml`:
 
 ```toml
 [dependencies]
-Central = "vbaumel1337/central@^0.2.0"
+Central = "vbaumel1337/central@^0.3.0"
 ```
 
 Then `wally install`.
@@ -65,10 +65,16 @@ functions union both result sets.
 Central.Raycast(player, origin, direction, raycastParams?, querySettings?)          -- workspace:Raycast               -> distance, instance, position, normal
 Central.Shapecast(player, part, direction, raycastParams?, querySettings?)          -- workspace:Shapecast             -> distance, instance, position, normal
 Central.SimpleShapecast(player, part, direction, raycastParams?, querySettings?)    -- workspace:Shapecast, cheaper    -> distance, instance
-Central.GetBoundsInRadius(player, position, radius, overlapParams?, querySettings?) -- workspace:GetPartBoundsInRadius -> {BasePart}
-Central.GetPartBoundsInBox(player, cframe, size, overlapParams?, querySettings?)    -- workspace:GetPartBoundsInBox    -> {BasePart}
-Central.GetPartsInPart(player, part, overlapParams?, querySettings?)                -- workspace:GetPartsInPart        -> {BasePart}
+Central.GetBoundsInRadius(player, position, radius, overlapParams?, querySettings?) -- workspace:GetPartBoundsInRadius -> {BasePart}, {[BasePart]: CFrame}
+Central.GetPartBoundsInBox(player, cframe, size, overlapParams?, querySettings?)    -- workspace:GetPartBoundsInBox    -> {BasePart}, {[BasePart]: CFrame}
+Central.GetPartsInPart(player, part, overlapParams?, querySettings?)                -- workspace:GetPartsInPart        -> {BasePart}, {[BasePart]: CFrame}
 ```
+
+The overlap functions also return each part's `CFrame` as the query saw it: on
+the server, a part matched in the player's past frames gets that frame's
+`CFrame` (where the player saw it), any other part its current one; on the
+client, every part its current `CFrame`. To loop over only the parts, wrap the
+call in parentheses: `for _, part in (Central.GetPartsInPart(player, part)) do`.
 
 Only these `RaycastParams`/`OverlapParams` properties are honored:
 `CollisionGroup`, `RespectCanCollide`, `ExcludeInstances`,
@@ -348,7 +354,7 @@ part tagged on its own, run in the same session.
 Measured server-side in a Studio Play session: a grid of anchored hitbox
 parts (7 studs apart), all moved every frame, at default settings
 (`FRAME_CAP = 80`, `UNION_SIZE = 16`, `UNIONS_PER_PART = 5`, frame range `1`,
-`PREFER_NEAREST_FRAME = true`), compared against `HistoricalHitboxesRef` — the
+`PREFER_NEAREST_FRAME = true`), compared against `bench/reference/HistoricalHitboxesRef` — the
 pre-union-hitboxes implementation, kept frozen for exactly this comparison
 (see `tests/DifferentialHarness.luau`, `bench/Benchmark.luau`). A Studio Play
 session has more overhead than a packaged dedicated server, so treat absolute

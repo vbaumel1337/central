@@ -1,15 +1,17 @@
 --!native
 --!strict
 --!optimize 2
-local bolt = require(script.Parent.Parent.bolt)
-local Settings = require(script.Parent.Parent.Settings)
-local PartRegister = require(script.Parent.Registers.PartRegister)
-local UnionRegister = require(script.Parent.Registers.UnionRegister)
-local CollisionCache = require(script.Parent.CollisionCache)
+-- benchmark-only code, mounted outside the package (bench/auto/place.project.json)
+local central = game:GetService("ReplicatedStorage").Packages.central
+local bolt = require(central.bolt)
+local Settings = require(central.Settings)
+local PartRegister = require(central.CentralServer.Registers.PartRegister)
+local UnionRegister = require(script.Parent.UnionRegister)
+local CollisionCache = require(central.CentralServer.CollisionCache)
 
 local gjk = bolt.dispatch.gjk
 local collision = bolt.collision
-local shapeMap = require(script.Parent.Parent.bolt.shape_map)
+local shapeMap = require(central.bolt.shape_map)
 
 local GJK_TOLERANCE = Settings.GJK_TOLERANCE
 local PREFER_NEAREST_FRAME = Settings.PREFER_NEAREST_FRAME

@@ -8,8 +8,10 @@
 -- One instance for the whole system, not one per part or per (part, block): the state is flat
 -- parallel arrays indexed by part id so the hot loop stays a hoisted local plus an array index,
 -- not a pointer-chase through per-leaf objects.
-local bolt = require(script.Parent.Parent.Parent.bolt)
-local PartRegister = require(script.Parent.PartRegister)
+-- benchmark-only code, mounted outside the package (bench/auto/place.project.json)
+local central = game:GetService("ReplicatedStorage").Packages.central
+local bolt = require(central.bolt)
+local PartRegister = require(central.CentralServer.Registers.PartRegister)
 
 -- bounds how many part-sizes of inflation a single measured sweep may contribute to the next
 -- block's prediction, so one teleport frame can't poison the block that follows it

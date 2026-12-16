@@ -56,7 +56,7 @@ local Settings = {
     PREFER_NEAREST_FRAME = true,
 
     -- Legacy, test-only: the wall-clock rebuild schedule of the original one-tree-per-frame
-    -- design. Only HistoricalHitboxesRef (the frozen reference implementation
+    -- design. Only bench/reference/HistoricalHitboxesRef (the frozen reference implementation
     -- tests/DifferentialHarness and bench/Benchmark diff against) still reads these. Production
     -- HistoricalHitboxes has a single tree and checks it every TREE_REBUILD_CHECK_FRAMES.
     TREE_REBUILD_CHECK_INTERVAL = 10,

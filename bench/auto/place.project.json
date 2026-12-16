@@ -30,6 +30,9 @@
         "RunConfig": {
           "$path": ".work/RunConfig.json"
         },
+        "Reference": {
+          "$path": "../reference"
+        },
         "Implementations": {
           "$path": "../Implementations.luau"
         },
