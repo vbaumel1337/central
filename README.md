@@ -21,7 +21,7 @@ Add to your `wally.toml`:
 
 ```toml
 [dependencies]
-Central = "vbaumel1337/central@^0.3.0"
+Central = "vbaumel1337/central@^0.3.1"
 ```
 
 Then `wally install`.
@@ -150,8 +150,10 @@ model:AddTag(Settings.HITBOX_TAG)
 
 - **Members** are the Model's descendants that are a `Part` or a `MeshPart`,
   excluding anything under an `Accessory` (or other `Accoutrement`) or a
-  `Tool` (a character's equipped Tool is inside its Model), and any other kind
-  of `BasePart` (`WedgePart`, `TrussPart`, `UnionOperation`, ...).
+  `Tool` (a character's equipped Tool is inside its Model), any part whose
+  `CanQuery` is off when it is met (a held item that isn't a `Tool`, say; turning
+  it on or off later changes nothing), and any other kind of `BasePart`
+  (`WedgePart`, `TrussPart`, `UnionOperation`, ...).
   Members are followed as they come and go: a `Part` or `MeshPart` added to the
   Model later is registered, and one removed keeps its history for one ring
   of frames, like an untagged part.

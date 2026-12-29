@@ -12,6 +12,7 @@ local HistoricalHitboxes = require(script.HistoricalHitboxes)
 local PartRegister = require(script.Registers.PartRegister)
 local Settings = require(script.Parent.Settings)
 local CollisionCache = require(script.CollisionCache)
+local isModelMember = require(script.isModelMember)
 export type Hitbox = HistoricalHitboxes.Hitbox
 
 local bolt = require(script.Parent.bolt)
@@ -92,14 +93,6 @@ local PartRegisters = {} :: {[BasePart]:PartRegister.PartRegister}
 local HistoricalIndex = HistoricalHitboxes.new(FRAME_CAP, Settings.AABB_PADDING, Settings.TEMPORAL_BUCKETS)
 
 local RegistersPending:{PartRegister.PartRegister} = {}
-
--- A tagged Model's hitboxes are its Parts and MeshParts, except an accessory's or a tool's: those
--- are things worn or held (a character's equipped Tool is in its Model), not the body that is hit.
-local function isModelMember(instance: Instance): boolean
-	return (instance:IsA("Part") or instance:IsA("MeshPart"))
-		and instance:FindFirstAncestorWhichIsA("Accoutrement") == nil
-		and instance:FindFirstAncestorWhichIsA("Tool") == nil
-end
 
 -- Registers a part as a hitbox, as a member of `group` (the tagged Model it belongs to) or, with
 -- none, on its own. A register that is already there is kept: one that is waiting to be destroyed
